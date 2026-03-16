@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Paměťová stěna</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: #0f172a;
+      color: #e2e8f0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .app {
+      background: #1e293b;
+      border-radius: 20px;
+      padding: 36px 32px;
+      width: 380px;
+      box-shadow: 0 25px 60px rgba(0,0,0,0.6);
+    }
+
+    /* ── top controls ── */
+    .top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 22px;
+    }
+
+    .attempt-group {
+      display: flex;
+      gap: 8px;
+    }
+
+    .attempt-btn {
+      padding: 8px 18px;
+      border-radius: 9px;
+      border: 2px solid #334155;
+      background: transparent;
+      color: #94a3b8;
+      cursor: pointer;
+      font-size: 0.95rem;
+      font-weight: 600;
+      transition: all 0.18s;
+    }
+    .attempt-btn:hover { border-color: #60a5fa; color: #e2e8f0; }
+    .attempt-btn.active {
+      background: #3b82f6;
+      border-color: #3b82f6;
+      color: #fff;
+    }
+
+    .reset-btn {
+      padding: 8px 16px;
+      border-radius: 9px;
+      background: #dc2626;
+      border: none;
+      color: #fff;
+      cursor: pointer;
+      font-size: 0.9rem;
+      font-weight: 600;
+      transition: background 0.18s;
+    }
+    .reset-btn:hover { background: #b91c1c; }
+
+    /* ── cube grid ── */
+    .grid-wrap {
+      position: relative;
+      margin-bottom: 24px;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+
+    .cell {
+      aspect-ratio: 1;
+      border-radius: 12px;
+      border: 3px solid #334155;
+      background: #0f172a;
+      cursor: pointer;
+      transition: transform 0.12s, border-color 0.15s, box-shadow 0.15s;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+    }
+    .cell:hover:not(.submitted) {
+      transform: scale(1.07);
+      border-color: #60a5fa;
+    }
+    .cell.active-cell { border-color: #f59e0b; box-shadow: 0 0 12px #f59e0b88; }
+    .cell.correct { border-color: #4ade80; box-shadow: 0 0 10px #4ade8066; }
+    .cell.wrong   { border-color: #f87171; box-shadow: 0 0 10px #f8717166; }
+
+    /* correct-color dot shown inside wrong cell */
+    .hint-dot {
+      width: 22px; height: 22px;
+      border-radius: 50%;
+      border: 2px solid rgba(0,0,0,0.35);
+      pointer-events: none;
+    }
+
+    /* ── colour palette popup ── */
+    .palette {
+      position: absolute;
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 14px;
+      padding: 10px;
+      display: none;
+      flex-wrap: wrap;
+      gap: 8px;
+      width: 154px;
+      box-shadow: 0 12px 30px rgba(0,0,0,0.55);
+      z-index: 200;
+    }
+    .palette.open { display: flex; }
+
+    .pal-swatch {
+      width: 38px; height: 38px;
+      border-radius: 9px;
+      cursor: pointer;
+      border: 3px solid transparent;
+      transition: transform 0.12s, border-color 0.12s;
+    }
+    .pal-swatch:hover { transform: scale(1.18); border-color: #fff; }
+
+    /* ── submit ── */
+    .submit-btn {
+      width: 100%;
+      padding: 13px;
+      border-radius: 12px;
+      background: #3b82f6;
+      border: none;
+      color: #fff;
+      font-size: 1.05rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.18s;
+      letter-spacing: 0.3px;
+    }
+    .submit-btn:hover { background: #2563eb; }
+    .submit-btn:disabled { background: #334155; cursor: default; }
+
+    /* ── result panel ── */
+    .result {
+      margin-top: 20px;
+      padding: 18px 16px;
+      background: #0f172a;
+      border-radius: 14px;
+      text-align: center;
+      display: none;
+    }
+    .result.show { display: block; }
+    .result .label { font-size: 0.8rem; color: #64748b; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 4px; }
+    .result .val-wrong { font-size: 1.45rem; font-weight: 800; color: #f87171; }
+    .result .val-time  { font-size: 1.1rem; color: #94a3b8; margin-top: 10px; }
+    .result .val-total { font-size: 1.5rem; font-weight: 800; color: #fbbf24; margin-top: 8px; }
+    .result .perfect   { font-size: 1.5rem; }
+  </style>
+</head>
+<body>
+<div class="app">
+  <div class="top-bar">
+    <div class="attempt-group" id="attemptGroup"></div>
+    <button class="reset-btn" id="resetBtn">↺ Reset</button>
+  </div>
+
+  <div class="grid-wrap">
+    <div class="grid" id="grid"></div>
+    <div class="palette" id="palette"></div>
+  </div>
+
+  <button class="submit-btn" id="submitBtn">Zkontrolovat</button>
+  <div class="result" id="result"></div>
+</div>
+
+<script>
+// ─── CONFIG ──────────────────────────────────────────────────────────────────
+// Edit the solutions below (reading order: top-left → bottom-right)
+// Colors: W=bílá  Y=žlutá  R=červená  O=oranžová  B=modrá  G=zelená
+const ATTEMPTS = [
+  { id: 1, solution: ['B','W','R','Y','G','O','W','B','Y'] },
+  { id: 2, solution: ['R','G','W','O','Y','B','G','R','O'] },
+];
+
+const COLORS = {
+  W: { hex: '#f1f5f9', label: 'Bílá'     },
+  Y: { hex: '#facc15', label: 'Žlutá'    },
+  R: { hex: '#ef4444', label: 'Červená'  },
+  O: { hex: '#f97316', label: 'Oranžová' },
+  B: { hex: '#3b82f6', label: 'Modrá'   },
+  G: { hex: '#22c55e', label: 'Zelená'   },
+};
+// ─────────────────────────────────────────────────────────────────────────────
+
+let currentAttempt = ATTEMPTS[0];
+let userInput      = Array(9).fill(null);
+let submitted      = false;
+let openCellIndex  = null;
+
+const gridEl    = document.getElementById('grid');
+const paletteEl = document.getElementById('palette');
+const resultEl  = document.getElementById('result');
+const submitBtn = document.getElementById('submitBtn');
+const resetBtn  = document.getElementById('resetBtn');
+const agEl      = document.getElementById('attemptGroup');
+
+// ── build attempt buttons ────────────────────────────────────────────────────
+ATTEMPTS.forEach(a => {
+  const btn = document.createElement('button');
+  btn.className = 'attempt-btn' + (a.id === 1 ? ' active' : '');
+  btn.textContent = `Pokus ${a.id}`;
+  btn.dataset.id = a.id;
+  btn.addEventListener('click', () => switchAttempt(a));
+  agEl.appendChild(btn);
+});
+
+// ── build grid cells ─────────────────────────────────────────────────────────
+for (let i = 0; i < 9; i++) {
+  const cell = document.createElement('div');
+  cell.className = 'cell';
+  cell.dataset.i = i;
+  cell.addEventListener('click', e => { e.stopPropagation(); onCellClick(i, cell); });
+  gridEl.appendChild(cell);
+}
+
+// ── build palette swatches ───────────────────────────────────────────────────
+Object.entries(COLORS).forEach(([code, c]) => {
+  const sw = document.createElement('div');
+  sw.className = 'pal-swatch';
+  sw.style.background = c.hex;
+  sw.title = c.label;
+  sw.addEventListener('click', e => { e.stopPropagation(); pickColor(code); });
+  paletteEl.appendChild(sw);
+});
+
+// ── event listeners ──────────────────────────────────────────────────────────
+submitBtn.addEventListener('click', checkAnswers);
+resetBtn.addEventListener('click', resetAll);
+document.addEventListener('click', closePalette);
+
+// ── helpers ──────────────────────────────────────────────────────────────────
+function cells() { return gridEl.querySelectorAll('.cell'); }
+
+function onCellClick(i, cellEl) {
+  if (submitted) return;
+  if (openCellIndex === i) { closePalette(); return; }
+  openCellIndex = i;
+
+  // highlight active cell
+  cells().forEach(c => c.classList.remove('active-cell'));
+  cellEl.classList.add('active-cell');
+
+  // position palette below / above cell so it stays in viewport
+  const gRect = gridEl.parentElement.getBoundingClientRect();
+  const cRect = cellEl.getBoundingClientRect();
+  const pw = 154, ph = 96;
+  let top  = cRect.bottom - gRect.top + 8;
+  let left = cRect.left  - gRect.left;
+  if (left + pw > gRect.width)  left = gRect.width - pw;
+  if (left < 0) left = 0;
+  // flip up if no room below
+  const spaceBelow = window.innerHeight - cRect.bottom;
+  if (spaceBelow < ph + 16) top = cRect.top - gRect.top - ph - 8;
+
+  paletteEl.style.top  = top  + 'px';
+  paletteEl.style.left = left + 'px';
+  paletteEl.classList.add('open');
+}
+
+function closePalette() {
+  openCellIndex = null;
+  paletteEl.classList.remove('open');
+  cells().forEach(c => c.classList.remove('active-cell'));
+}
+
+function pickColor(code) {
+  if (openCellIndex === null) return;
+  userInput[openCellIndex] = code;
+  const cell = cells()[openCellIndex];
+  cell.style.background   = COLORS[code].hex;
+  cell.style.borderColor  = COLORS[code].hex;
+  closePalette();
+}
+
+function checkAnswers() {
+  if (submitted) return;
+  submitted = true;
+  submitBtn.disabled = true;
+  closePalette();
+
+  const sol  = currentAttempt.solution;
+  let wrongs = 0;
+
+  cells().forEach((cell, i) => {
+    if (userInput[i] === sol[i]) {
+      cell.classList.add('correct');
+    } else {
+      cell.classList.add('wrong', 'submitted');
+      wrongs++;
+      const dot = document.createElement('div');
+      dot.className = 'hint-dot';
+      dot.style.background = COLORS[sol[i]].hex;
+      dot.title = COLORS[sol[i]].label;
+      cell.appendChild(dot);
+    }
+  });
+
+  const penalty = wrongs * 5;
+  const wrongLabel = wrongs === 0 ? 'žádná' :
+                     wrongs === 1 ? '1 chyba' :
+                     wrongs <= 4  ? `${wrongs} chyby` : `${wrongs} chyb`;
+
+  if (wrongs === 0) {
+    resultEl.innerHTML = `<div class="perfect">🎉 Perfektní!</div>`;
+  } else {
+    resultEl.innerHTML = `
+      <div class="label">Chybně</div>
+      <div class="val-wrong">${wrongLabel}</div>
+      <div class="label" style="margin-top:12px">Penalizace</div>
+      <div class="val-total">+${penalty} s</div>`;
+  }
+  resultEl.classList.add('show');
+}
+
+function resetAll() {
+  submitted   = false;
+  userInput   = Array(9).fill(null);
+  submitBtn.disabled = false;
+  closePalette();
+
+  cells().forEach(cell => {
+    cell.style.background  = '';
+    cell.style.borderColor = '';
+    cell.className = 'cell';
+    cell.innerHTML = '';
+  });
+
+  timerEl.textContent = '0.0 s';
+  resultEl.classList.remove('show');
+  resultEl.innerHTML = '';
+}
+
+function switchAttempt(a) {
+  currentAttempt = a;
+  agEl.querySelectorAll('.attempt-btn').forEach(b => {
+    b.classList.toggle('active', parseInt(b.dataset.id) === a.id);
+  });
+  resetAll();
+}
+</script>
+</body>
+</html>
